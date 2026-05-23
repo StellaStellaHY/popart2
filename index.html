@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>口吐芬芳 - 波普搞怪版</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body { 
+            margin: 0; 
+            padding: 0; 
+            background-color: #222; 
+            color: white; 
+            font-family: "Comic Sans MS", "Arial Black", sans-serif; 
+            overflow: hidden; 
+            touch-action: manipulation;
+        }
+        #container { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100vw; 
+            height: 100vh; 
+            overflow: hidden; 
+        }
+        video { 
+            display: none; 
+        }
+        canvas { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            object-fit: cover;
+            transform: scaleX(-1); 
+        }
+        
+        #pop-grid-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 1;
+            background-color: #5d5bef;
+            -webkit-mask-image: radial-gradient(circle, black 20%, transparent 20%);
+            -webkit-mask-size: 10px 10px;
+            mask-image: radial-gradient(circle, black 20%, transparent 25%);
+            mask-size: 10px 10px;
+            opacity: 0.25;
+        }
+
+        #ui-top { 
+            position: absolute; 
+            top: 20px; 
+            width: 100%; 
+            display: flex; 
+            justify-content: center; 
+            z-index: 10; 
+            pointer-events: none; 
+            padding: 0 15px;
+        }
+        .input-wrapper { 
+            position: relative; 
+            pointer-events: auto; 
+            width: 100%;
+            max-width: 320px;
+        }
+        
+        input[type="text"] {
+            width: 100%;
+            padding: 14px 24px; 
+            font-size: 18px; 
+            font-weight: bold;
+            border-radius: 30px; 
+            border: 4px solid #000; 
+            outline: none; 
+            color: #000;
+            box-shadow: 6px 6px 0px #000; 
+            transition: transform 0.1s;
+            background-color: #FFF;
+            background-image: radial-gradient(#e0e0e0 15%, transparent 15%), linear-gradient(45deg, rgba(0,0,0,0.02) 25%, transparent 25%, transparent 50%, rgba(0,0,0,0.02) 50%, rgba(0,0,0,0.02) 75%, transparent 75%, transparent);
+            background-size: 8px 8px, 20px 20px;
+        }
+
+        /* 修复：控制面板移到右侧，避开顶部输入框 */
+        #ui-left { 
+            position: absolute; 
+            right: 15px; 
+            top: 120px;
+            transform: none;
+            z-index: 100; 
+            pointer-events: auto;
+            background: #F8BBD0; 
+            border: 4px solid #000; 
+            padding: 12px;
+            box-shadow: 6px 6px 0px #000;
+            background-image: radial-gradient(#F06292 20%, transparent 20%);
+            background-size: 10px 10px;
+            display: flex; 
+            flex-direction: column; 
+            gap: 12px;
+            border-radius: 12px;
+        }
+        .control-item { 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            gap: 6px; 
+            color: #fff; 
+            font-weight: 900; 
+            font-size: 13px; 
+            -webkit-text-stroke: 1px #000; 
+        }
+        .control-item input[type="color"] { 
+            border: 3px solid #000; 
+            cursor: pointer; 
+            background: white; 
+            width: 50px; 
+            height: 50px; 
+            padding: 0; 
+            border-radius: 8px;
+        }
+        .control-item input[type="range"] { 
+            cursor: pointer; 
+            accent-color: #000; 
+            width: 100px; 
+            height: 6px;
+        }
+
+        .star {
+            position: absolute; 
+            width: 36px; 
+            height: 36px; 
+            z-index: 11;
+            background-image: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 5 L62 38 L95 38 L68 58 L78 95 L50 75 L22 95 L32 58 L5 38 L38 38 Z" fill="%23FFEB3B" stroke="%23000" stroke-width="6" stroke-linejoin="round"/></svg>');
+            background-size: contain; 
+            background-repeat: no-repeat;
+        }
+        .star.left { top: -12px; left: -12px; transform: rotate(-15deg); }
+        .star.right { bottom: -12px; right: -12px; transform: rotate(20deg); }
+
+        #loading { 
+            position: absolute; 
+            top: 50%; 
+            left: 50%; 
+            transform: translate(-50%, -50%); 
+            font-size: 22px; 
+            font-weight: bold; 
+            z-index: 5; 
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8); 
+        }
+    </style>
+</head>
+<body>
+
+    <div id="container">
+        <div id="loading">Loading AI...</div>
+        <video id="video" autoplay playsinline></video>
+        <canvas id="canvas"></canvas>
+        <div id="pop-grid-overlay"></div>
+    </div>
+
+    <div id="ui-top">
+        <div class="input-wrapper">
+            <div class="star left"></div>
+            <input type="text" id="textInput" placeholder="TYPE HERE!" autocomplete="off">
+            <div class="star right"></div>
+        </div>
+    </div>
+
+    <div id="ui-left">
+        <div class="control-item">
+            <label>COLOR</label>
+            <input type="color" id="colorPicker" value="#F06292">
+        </div>
+        <div class="control-item">
+            <label>SIZE</label>
+            <input type="range" id="sizeSlider" min="15" max="100" value="32">
+        </div>
+    </div>
+
+    <script>
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+
+        let currentTextColor = "#F06292";
+        let currentTextSize = 32;
+
+        const colorPicker = document.getElementById('colorPicker');
+        const sizeSlider = document.getElementById('sizeSlider');
+
+        colorPicker.addEventListener('input', (e) => { currentTextColor = e.target.value; });
+        sizeSlider.addEventListener('input', (e) => { currentTextSize = parseInt(e.target.value); });
+
+        function playPopSound() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        let lastThudTime = 0;
+        function playThudSound() {
+            let now = Date.now();
+            if (now - lastThudTime < 30) return; 
+            lastThudTime = now;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.05);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.05);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.05);
+        }
+
+        const svgs = [
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160">
+                <path d="M 35 85 C 60 108, 140 108, 165 85 C 140 98, 60 98, 35 85" fill="#0b0b0b"/>
+                <path d="M 25 82 Q 100 165 175 82 Q 100 135 25 82" fill="#E91E63" stroke="#880E4F" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+                <rect x="65" y="60" width="30" height="60" rx="5" fill="#ffffff" stroke="#2b2b2b" stroke-width="2"/>
+                <rect x="100" y="60" width="30" height="60" rx="5" fill="#ffffff" stroke="#2b2b2b" stroke-width="2"/>
+                <path d="M 25 80 Q 100 -10 175 80 Q 100 65 25 80" fill="#E91E63" stroke="#880E4F" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+            </svg>`,
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160">
+                <defs><radialGradient id="lipGlow" cx="50%" cy="40%" r="60%"><stop offset="0%" stop-color="#FFB3D1"/><stop offset="100%" stop-color="#FF4081"/></radialGradient></defs>
+                <path d="M 15 80 C 40 40, 80 30, 100 65 C 120 30, 160 40, 185 80 C 140 100, 60 100, 15 80 Z" fill="url(#lipGlow)" stroke="#000" stroke-width="5"/>
+                <path d="M 15 80 C 60 100, 140 100, 185 80 C 160 160, 40 160, 15 80 Z" fill="url(#lipGlow)" stroke="#000" stroke-width="5"/>
+                <path d="M 30 85 Q 100 105 170 85" stroke="#fff" stroke-width="2" opacity="0.4"/>
+                <ellipse cx="60" cy="60" rx="15" ry="8" transform="rotate(-20 60 50)" fill="#fff" opacity="0.7"/>
+                <ellipse cx="140" cy="60" rx="15" ry="8" transform="rotate(20 140 50)" fill="#fff" opacity="0.7"/>
+            </svg>`,
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 230">
+                <path d="M 25 80 C 25 30, 95 30, 100 80 C 105 30, 175 30, 175 80 Q 175 180, 100 180 Q 25 180, 25 80 Z" fill="#FF1A1A" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
+                <path d="M 25 80 L 175 80" stroke="#000" stroke-width="2"/>
+                <path d="M 42 80 Q 100 165, 158 80 Z" fill="#A81419" stroke="#000" stroke-width="1.5"/>
+                <rect x="45" y="80" width="22" height="25" rx="10" fill="#F0FDFF" stroke="#000" stroke-width="1.5"/>
+                <rect x="67" y="80" width="22" height="25" rx="10" fill="#F0FDFF" stroke="#000" stroke-width="1.5"/>
+                <rect x="89" y="80" width="22" height="25" rx="10" fill="#F0FDFF" stroke="#000" stroke-width="1.5"/>
+                <rect x="111" y="80" width="22" height="25" rx="10" fill="#F0FDFF" stroke="#000" stroke-width="1.5"/>
+                <rect x="133" y="80" width="22" height="25" rx="10" fill="#F0FDFF" stroke="#000" stroke-width="1.5"/>
+                <path d="M 45 140 Q 45 225, 100 225 Q 155 225, 155 140 Q 155 105, 127 105 Q 100 105, 100 135 Q 100 105, 73 105 Q 45 105, 45 140 Z" fill="#FFC0E4" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/>
+                <path d="M 100 135 L 100 185" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>`
+        ];
+
+        const mouthImages = svgs.map(svg => {
+            const img = new Image();
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+            return img;
+        });
+
+        const videoElement = document.getElementById('video');
+        const canvasElement = document.getElementById('canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const textInput = document.getElementById('textInput');
+        const loadingElement = document.getElementById('loading');
+
+        let mouthPosition = { x: 0, y: 0 };
+        let particles = [];
+        let bubbles = [];
+        let lastInputValue = "";
+        let isComposing = false;
+        let currentMouthIndex = 0;
+        let currentHandPos = null;
+        let lastSwitchTime = 0; 
+
+        class Bubble {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = -Math.random() * 4 - 2;
+                this.radius = Math.random() * 12 + 6;
+                this.opacity = 0.6;
+                this.swing = Math.random() * 100;
+            }
+            update() {
+                this.x += this.vx + Math.sin(Date.now() / 200 + this.swing) * 0.5;
+                this.y += this.vy;
+                this.opacity -= 0.005;
+            }
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.lineWidth = 1;
+                ctx.strokeStyle = `rgba(0, 0, 0, ${this.opacity})`;
+                ctx.stroke();
+                ctx.fillStyle = `rgba(255, 255, 255, ${this.opacity * 0.7})`;
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(-this.radius * 0.3, -this.radius * 0.3, this.radius * 0.2, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 255, 255, ${this.opacity})`;
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        const mouthColors = ['#F06292', '#2958D0', '#B39DDB'];
+
+        class TextParticle {
+            constructor(text, x, y, color, size) {
+                this.text = text;
+                this.x = x; this.y = y;
+                this.vx = (Math.random() - 0.5) * 10;
+                this.vy = -Math.random() * 8 - 10;
+                this.size = size;
+                this.fillColor = color;
+                this.stopped = false;
+                this.hasPlayedLandSound = false;
+                this.rotation = (Math.random() - 0.5) * 0.5;
+                this.rv = (Math.random() - 0.5) * 0.1;
+            }
+
+            update(allParticles) {
+                if (this.stopped) return;
+                this.vy += 0.6;
+                this.x += this.vx;
+                this.y += this.vy;
+                this.rotation += this.rv;
+                if (this.x < 0 || this.x > canvasElement.width) {
+                    this.vx *= -0.6;
+                    this.x = Math.max(0, Math.min(this.x, canvasElement.width));
+                }
+                const floorY = canvasElement.height - 40;
+                if (this.y >= floorY) {
+                    this.y = floorY; this.stopped = true;
+                    if (!this.hasPlayedLandSound) { playThudSound(); this.hasPlayedLandSound = true; }
+                    return;
+                }
+                for (let other of allParticles) {
+                    if (other !== this && other.stopped) {
+                        let dx = this.x - other.x;
+                        let dy = this.y - other.y;
+                        if (Math.abs(dx) < this.size * 0.8 && dy < 0 && Math.abs(dy) < this.size * 0.8) {
+                            this.y = other.y - this.size * 0.75;
+                            if (Math.abs(dx) > this.size * 0.45) {
+                                this.x += (dx > 0 ? 1 : -1) * this.size * 0.3;
+                                this.vx = (dx > 0 ? 1 : -1) * 3;
+                            } else { this.stopped = true; if(!this.hasPlayedLandSound){playThudSound();this.hasPlayedLandSound=true;} }
+                            break;
+                        }
+                    }
+                }
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.scale(-1, 1);
+                ctx.rotate(this.rotation);
+                ctx.font = `900 ${this.size}px "Arial Black", sans-serif`;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.shadowColor = "#000";
+                ctx.shadowBlur = 0;
+                ctx.shadowOffsetX = 4;
+                ctx.shadowOffsetY = 4;
+                ctx.lineWidth = 6;
+                ctx.lineJoin = "round";
+                ctx.strokeStyle = "#000";
+                ctx.strokeText(this.text, 0, 0);
+                ctx.fillStyle = this.fillColor;
+                ctx.fillText(this.text, 0, 0);
+                ctx.restore();
+            }
+        }
+
+        function processInput(currentValue) {
+            if (currentValue.length > lastInputValue.length) {
+                const newChars = currentValue.slice(lastInputValue.length);
+                for (let char of newChars) {
+                    particles.push(new TextParticle(char, mouthPosition.x, mouthPosition.y, currentTextColor, currentTextSize));
+                    playPopSound();
+                }
+                if (particles.length > 500) particles.shift();
+            }
+            lastInputValue = currentValue;
+        }
+
+        textInput.addEventListener('compositionstart', () => { isComposing = true; });
+        textInput.addEventListener('compositionend', (e) => { isComposing = false; processInput(e.target.value); });
+        textInput.addEventListener('input', (e) => { if (!isComposing) processInput(e.target.value); });
+
+        const faceMesh = new FaceMesh({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`});
+        faceMesh.setOptions({ maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+
+        let getDrawParams = (imgWidth, imgHeight) => {
+            const imgRatio = imgWidth / imgHeight;
+            const canvasRatio = canvasElement.width / canvasElement.height;
+            let drawWidth, drawHeight, offsetX = 0, offsetY = 0;
+            if (imgRatio > canvasRatio) {
+                drawHeight = canvasElement.height; drawWidth = drawHeight * imgRatio; offsetX = (canvasElement.width - drawWidth) / 2;
+            } else {
+                drawWidth = canvasElement.width; drawHeight = drawWidth / imgRatio; offsetY = (canvasElement.height - drawHeight) / 2;
+            }
+            return { drawWidth, drawHeight, offsetX, offsetY };
+        };
+
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                currentHandPos = results.multiHandLandmarks[0][9];
+            } else { currentHandPos = null; }
+        });
+
+        faceMesh.onResults((results) => {
+            loadingElement.style.display = 'none';
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            const { drawWidth, drawHeight, offsetX, offsetY } = getDrawParams(results.image.width, results.image.height);
+            canvasCtx.drawImage(results.image, offsetX, offsetY, drawWidth, drawHeight);
+
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                const landmarks = results.multiFaceLandmarks[0];
+                
+                const topLip = landmarks[13];
+                const bottomLip = landmarks[14];
+                const mouthCenter = landmarks[13];
+                mouthPosition.x = offsetX + mouthCenter.x * drawWidth;
+                mouthPosition.y = offsetY + mouthCenter.y * drawHeight;
+
+                const mouthOpenDist = Math.abs(topLip.y - bottomLip.y) * drawHeight;
+                if (mouthOpenDist > 12) {
+                    if (Math.random() > 0.4) {
+                        bubbles.push(new Bubble(mouthPosition.x, mouthPosition.y));
+                    }
+                }
+
+                if (currentHandPos) {
+                    const handX = offsetX + currentHandPos.x * drawWidth;
+                    const handY = offsetY + currentHandPos.y * drawHeight;
+                    const dist = Math.hypot(handX - mouthPosition.x, handY - mouthPosition.y);
+                    if (dist < 120 && Date.now() - lastSwitchTime > 1000) {
+                        currentMouthIndex = (currentMouthIndex + 1) % 3;
+                        lastSwitchTime = Date.now();
+                        currentTextColor = mouthColors[currentMouthIndex];
+                        colorPicker.value = currentTextColor;
+                        playPopSound();
+                    }
+                }
+
+                const leftCorner = landmarks[61];
+                const rightCorner = landmarks[291];
+                const p1 = { x: offsetX + leftCorner.x * drawWidth, y: offsetY + leftCorner.y * drawHeight };
+                const p2 = { x: offsetX + rightCorner.x * drawWidth, y: offsetY + rightCorner.y * drawHeight };
+                const realMouthWidth = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+
+                canvasCtx.save();
+                canvasCtx.translate(mouthPosition.x, mouthPosition.y);
+                canvasCtx.scale(-1, 1);
+                canvasCtx.rotate(-angle);
+                const stickerW = realMouthWidth * 2.6;
+                const ratio = currentMouthIndex === 2 ? (220/200) : (160/200);
+                const stickerH = stickerW * ratio;
+                canvasCtx.drawImage(mouthImages[currentMouthIndex], -stickerW / 2, -stickerH / 2, stickerW, stickerH);
+                canvasCtx.restore();
+            }
+
+            for (let i = bubbles.length - 1; i >= 0; i--) {
+                bubbles[i].update();
+                bubbles[i].draw(canvasCtx);
+                if (bubbles[i].opacity <= 0) bubbles.splice(i, 1);
+            }
+
+            for (let i = 0; i < particles.length; i++) {
+                particles[i].update(particles);
+                particles[i].draw(canvasCtx);
+            }
+        });
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await faceMesh.send({image: videoElement});
+                await hands.send({image: videoElement});
+            },
+            width: 1280,
+            height: 720
+        });
+        camera.start();
+
+        document.body.addEventListener('click', () => {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }, { once: true });
+
+        textInput.addEventListener('focus', () => {
+            setTimeout(() => {
+                window.scrollTo(0, 0);
+            }, 300);
+        });
+    </script>
+</body>
+</html>
